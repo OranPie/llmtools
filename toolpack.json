@@ -1,0 +1,10 @@
+{
+  "scan": {
+    "ignore": [".git", "node_modules", "target", "dist", "build", "state", ".venv", "__pycache__"]
+  },
+  "output": {
+    "language": "zh-CN",
+    "glyph_style": "detailed"
+  },
+  "state_dir": "state"
+}

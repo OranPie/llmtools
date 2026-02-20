@@ -1,0 +1,9 @@
+__pycache__/
+.pytest_cache/
+*.pyc
+.venv/
+state/
+toolpack/.pytest_cache/
+toolpack/tests/__pycache__/
+toolpack/toolpack/__pycache__/
+toolpack/*.egg-info/

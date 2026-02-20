@@ -1,0 +1,3 @@
+display_name: "Coding Toolpack"
+short_description: "Codex-focused toolkit for long-context coding and large-codebase workflows. Use when tasks need context budgeting, repository indexing/delta/slicing, text+symbol search, structured AST refactors, evidence tracing, prompt composition, plan completeness checks, advanced HTTP fetch, or presigned URL uploads while coding."
+default_prompt: "Use coding-toolpack skill for this task."

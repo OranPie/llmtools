@@ -1,0 +1,24 @@
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "llmtools-toolpack"
+version = "0.1.0"
+description = "Codex-focused context and large-codebase tooling pack"
+readme = "README.md"
+requires-python = ">=3.10"
+authors = [{name = "Codex"}]
+dependencies = []
+
+[project.optional-dependencies]
+web = ["httpx>=0.27"]
+ast = ["tree-sitter>=0.24"]
+yaml = ["PyYAML>=6.0"]
+
+[project.scripts]
+toolpack = "toolpack.cli:main"
+
+[tool.pytest.ini_options]
+addopts = "-q"
+testpaths = ["tests"]
