@@ -12,8 +12,20 @@ DEFAULT_CONFIG = {
     "search": {"weights": {"text": 6, "symbol": 8, "graph": 1}, "max_hits": 100},
     "edit": {"default_dry_run": True, "max_files_per_apply": 500},
     "agent": {"default_num_agents": 4, "creative": True, "brave_mode": False},
+    "broker": {
+        "enabled": True,
+        "protocol_version": "TPX-1",
+        "llm_escalation": {
+            "enabled": True,
+            "confidence_threshold": 0.65,
+            "max_local_files": 150,
+            "stale_after_hours": 24,
+        },
+    },
     "context": {"auto_save": True},
+    "summary": {"max_files": 80, "stale_after_hours": 48},
     "mission": {"default_budget_token": 8000, "default_budget_sec": 120, "default_budget_cmd": 25},
+    "run": {"max_retries": 0, "retry_delay_ms": 200},
     "policy": {
         "require_dry_run_before_edit": True,
         "block_destructive_commands": True,

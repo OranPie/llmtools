@@ -22,8 +22,26 @@
     "creative": true,
     "brave_mode": false
   },
+  "broker": {
+    "enabled": true,
+    "protocol_version": "TPX-1",
+    "llm_escalation": {
+      "enabled": true,
+      "confidence_threshold": 0.65,
+      "max_local_files": 150,
+      "stale_after_hours": 24
+    }
+  },
   "context": {
     "auto_save": true
+  },
+  "summary": {
+    "max_files": 80,
+    "stale_after_hours": 48
+  },
+  "run": {
+    "max_retries": 0,
+    "retry_delay_ms": 200
   },
   "policy": {
     "require_dry_run_before_edit": true,

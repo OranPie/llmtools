@@ -74,3 +74,59 @@ def test_cli_mission_compile_run_and_emit(tmp_path: Path) -> None:
     )
     assert code == 0
     assert route["route"]
+
+
+def test_cli_mission_resume_with_checkpoint(tmp_path: Path) -> None:
+    code, plan = _run_cli(
+        [
+            "--root",
+            tmp_path.as_posix(),
+            "--json",
+            "mission",
+            "compile",
+            "--goal",
+            "resume mission",
+            "--output",
+            "state/missions/resume.json",
+        ]
+    )
+    assert code == 0
+
+    code, first = _run_cli(
+        [
+            "--root",
+            tmp_path.as_posix(),
+            "--json",
+            "mission",
+            "run",
+            "--plan",
+            "state/missions/resume.json",
+            "--dry-run",
+            "--checkpoint",
+            "state/missions/resume.ckpt.json",
+            "--max-nodes-per-run",
+            "2",
+        ]
+    )
+    assert code == 0
+    assert first["status"] == "partial"
+
+    code, resumed = _run_cli(
+        [
+            "--root",
+            tmp_path.as_posix(),
+            "--json",
+            "mission",
+            "run",
+            "--plan",
+            "state/missions/resume.json",
+            "--dry-run",
+            "--checkpoint",
+            "state/missions/resume.ckpt.json",
+            "--resume",
+        ]
+    )
+    assert code == 0
+    assert resumed["resumed"] is True
+    assert resumed["status"] == "ok"
+    assert resumed["run_id"] == first["run_id"]

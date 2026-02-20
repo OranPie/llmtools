@@ -29,3 +29,51 @@ def test_run_stepwise_stops_on_fail(tmp_path: Path) -> None:
     assert result["summary"]["ok"] == 1
     assert result["summary"]["fail"] == 1
     assert result["summary"]["total_steps"] == 2
+
+
+def test_run_stepwise_resume_with_checkpoint(tmp_path: Path) -> None:
+    checkpoint = tmp_path / "checkpoint.json"
+    first_steps = [
+        {"id": "step-001", "command": "echo ok"},
+        {"id": "step-002", "command": "false"},
+        {"id": "step-003", "command": "echo later"},
+    ]
+    first = run_stepwise(
+        steps=first_steps,
+        root=tmp_path,
+        stop_on_fail=True,
+        dry_run=False,
+        checkpoint_path=checkpoint,
+    )
+    assert first["summary"]["total_steps"] == 2
+    assert checkpoint.exists()
+
+    second_steps = [
+        {"id": "step-001", "command": "echo ok"},
+        {"id": "step-002", "command": "echo fixed"},
+        {"id": "step-003", "command": "echo later"},
+    ]
+    resumed = run_stepwise(
+        steps=second_steps,
+        root=tmp_path,
+        stop_on_fail=True,
+        dry_run=False,
+        checkpoint_path=checkpoint,
+        resume=True,
+    )
+    assert resumed["summary"]["resumed_skips"] == 1
+    assert resumed["summary"]["ok"] == 2
+
+
+def test_run_stepwise_retry_attempts(tmp_path: Path) -> None:
+    steps = [{"id": "step-001", "command": "false"}]
+    result = run_stepwise(
+        steps=steps,
+        root=tmp_path,
+        stop_on_fail=True,
+        dry_run=False,
+        max_retries=2,
+        retry_delay_ms=1,
+    )
+    assert result["summary"]["fail"] == 1
+    assert result["steps"][0]["attempt"] == 3

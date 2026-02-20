@@ -9,6 +9,7 @@ from pathlib import Path
 
 from . import __version__
 from .ast_ops import load_rule_file, refactor_rename, rewrite
+from .broker.orchestrator import run_with_broker
 from .agent_runtime import load_mission_result, run_mission, save_mission_result
 from .code_search import grep_plus
 from .command_plan import load_plan, plan_command
@@ -29,13 +30,14 @@ from .prompts import compose_prompt
 from .policy_guard import merge_policy
 from .read_engine import extract_outline, language_for_path, normalize_languages, read_file_smart
 from .replay import replay_trace, save_trace
-from .repo import build_index, build_slice, compute_delta, find_hotspots, load_changed_paths_from_delta
+from .repo import build_index, build_slice, compute_delta, find_hotspots, load_changed_paths_from_delta, refresh_index
 from .rich_search import hybrid_search, refs_search, symbol_search
 from .runner import run_stepwise
 from .run_checks import plancheck
 from .scheduler import explain_budget
 from .skill_self_improve import apply_skill_improvements, load_proposal, propose_skill_improvements, save_proposal
 from .skill_sync import generate_openai_yaml
+from .summary_cache import build_context_summaries
 from .tool_router import suggest_route, summarize_stats, train_from_run_result
 from .uploader import load_url_map, locate_files, upload_with_presigned_urls
 from .webfetch import fetch_urls, load_urls_from_file, parse_headers
@@ -46,6 +48,9 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--root", default=".", help="项目根目录")
     parser.add_argument("--config", default=None, help="配置文件路径")
     parser.add_argument("--json", action="store_true", help="仅输出 JSON")
+    parser.add_argument("--session-id", default=None, help="协议会话 ID（可选）")
+    parser.add_argument("--emit-protocol", action="store_true", help="输出 TPX-1 协议封装结果")
+    parser.add_argument("--allow-llm", action="store_true", help="允许 broker 生成 LLM 升级请求")
     parser.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
 
     subparsers = parser.add_subparsers(dest="command", required=True)
@@ -62,11 +67,24 @@ def build_parser() -> argparse.ArgumentParser:
     ctx_pack.add_argument("--max-files", type=int, default=30)
     ctx_pack.add_argument("--output", default="state/context_bundle.jsonl")
 
+    ctx_summary = ctx_sub.add_parser("summarize", help="构建可复用上下文摘要缓存")
+    ctx_summary.add_argument("--index", default="state/repo_index.json")
+    ctx_summary.add_argument("--output", default="state/context_summaries.json")
+    ctx_summary.add_argument("--max-files", type=int, default=None)
+    ctx_summary.add_argument("--stale-after-hours", type=int, default=None)
+    ctx_summary.add_argument("--cache", default="state/context_summary_cache.json")
+
     repo_parser = subparsers.add_parser("repo", help="代码库索引与增量")
     repo_sub = repo_parser.add_subparsers(dest="repo_cmd", required=True)
 
     repo_index = repo_sub.add_parser("index", help="建立索引")
     repo_index.add_argument("--output", default="state/repo_index.json")
+    repo_index.add_argument("--state", default="state/repo_index.state.json")
+
+    repo_refresh = repo_sub.add_parser("refresh", help="增量刷新索引（mtime/size/hash）")
+    repo_refresh.add_argument("--index", default="state/repo_index.json")
+    repo_refresh.add_argument("--output", default=None)
+    repo_refresh.add_argument("--state", default="state/repo_index.state.json")
 
     repo_delta = repo_sub.add_parser("delta", help="计算增量")
     repo_delta.add_argument("--index", default="state/repo_index.json")
@@ -144,6 +162,11 @@ def build_parser() -> argparse.ArgumentParser:
     mission_run.add_argument("--budget-sec", type=int, default=120)
     mission_run.add_argument("--budget-cmd", type=int, default=25)
     mission_run.add_argument("--dry-run", action="store_true")
+    mission_run.add_argument("--checkpoint", default=None, help="mission checkpoint 文件路径")
+    mission_run.add_argument("--resume", action="store_true", help="从 checkpoint 继续执行")
+    mission_run.add_argument("--max-retries", type=int, default=None)
+    mission_run.add_argument("--retry-delay-ms", type=int, default=None)
+    mission_run.add_argument("--max-nodes-per-run", type=int, default=None, help="单次最多执行的节点数")
 
     mission_status_parser = mission_sub.add_parser("status")
     mission_status_parser.add_argument("--run-id", required=True)
@@ -293,6 +316,10 @@ def build_parser() -> argparse.ArgumentParser:
     run_exec_plan.add_argument("--dry-run", action="store_true")
     run_exec_plan.add_argument("--continue-on-fail", action="store_true")
     run_exec_plan.add_argument("--log", default="state/cmd_exec.jsonl")
+    run_exec_plan.add_argument("--checkpoint", default=None, help="checkpoint JSON 路径")
+    run_exec_plan.add_argument("--resume", action="store_true", help="从 checkpoint 恢复已完成步骤")
+    run_exec_plan.add_argument("--max-retries", type=int, default=None)
+    run_exec_plan.add_argument("--retry-delay-ms", type=int, default=None)
 
     log_parser = subparsers.add_parser("log", help="操作日志")
     log_sub = log_parser.add_subparsers(dest="log_cmd", required=True)
@@ -438,7 +465,7 @@ def _json_from_file(path: Path) -> dict:
     return data
 
 
-def dispatch(args: argparse.Namespace, root: Path, config: dict, ignore_dirs: list[str]) -> dict:
+def dispatch_local(args: argparse.Namespace, root: Path, config: dict, ignore_dirs: list[str]) -> dict:
     if args.command == "ctx":
         if args.ctx_cmd == "budget":
             return build_budget(root=root, token_limit=args.token_limit, reserve_tokens=args.reserve, ignore_dirs=ignore_dirs)
@@ -451,11 +478,41 @@ def dispatch(args: argparse.Namespace, root: Path, config: dict, ignore_dirs: li
                 ignore_dirs=ignore_dirs,
                 output_path=output_path,
             )
+        if args.ctx_cmd == "summarize":
+            summary_cfg = config.get("summary", {}) if isinstance(config.get("summary", {}), dict) else {}
+            max_files = int(args.max_files if args.max_files is not None else summary_cfg.get("max_files", 80))
+            stale_after = int(
+                args.stale_after_hours
+                if args.stale_after_hours is not None
+                else summary_cfg.get("stale_after_hours", 48)
+            )
+            return build_context_summaries(
+                root=root,
+                index_path=root / args.index,
+                output_path=root / args.output,
+                max_files=max_files,
+                cache_path=root / args.cache,
+                stale_after_hours=stale_after,
+            )
 
     if args.command == "repo":
         if args.repo_cmd == "index":
             output_path = root / args.output
-            return build_index(root=root, ignore_dirs=ignore_dirs, output_path=output_path)
+            return build_index(
+                root=root,
+                ignore_dirs=ignore_dirs,
+                output_path=output_path,
+                state_path=root / args.state,
+            )
+        if args.repo_cmd == "refresh":
+            output_path = root / args.output if args.output else None
+            return refresh_index(
+                root=root,
+                ignore_dirs=ignore_dirs,
+                index_path=root / args.index,
+                output_path=output_path,
+                state_path=root / args.state,
+            )
         if args.repo_cmd == "delta":
             output_path = root / args.output if args.output else None
             return compute_delta(
@@ -597,6 +654,12 @@ def dispatch(args: argparse.Namespace, root: Path, config: dict, ignore_dirs: li
         if args.mission_cmd == "run":
             plan = load_mission(root / args.plan)
             policy = merge_policy(config)
+            run_cfg = config.get("run", {}) if isinstance(config.get("run", {}), dict) else {}
+            max_retries = int(args.max_retries if args.max_retries is not None else run_cfg.get("max_retries", 0))
+            retry_delay_ms = int(
+                args.retry_delay_ms if args.retry_delay_ms is not None else run_cfg.get("retry_delay_ms", 200)
+            )
+            checkpoint_path = root / args.checkpoint if args.checkpoint else None
             result = run_mission(
                 root=root,
                 plan=plan,
@@ -605,6 +668,11 @@ def dispatch(args: argparse.Namespace, root: Path, config: dict, ignore_dirs: li
                 cmd_limit=args.budget_cmd,
                 policy=policy,
                 dry_run=args.dry_run,
+                checkpoint_path=checkpoint_path,
+                resume=args.resume,
+                max_retries=max_retries,
+                retry_delay_ms=retry_delay_ms,
+                max_nodes_per_run=args.max_nodes_per_run,
             )
             result_path = save_mission_result(root, result)
             result["result_path"] = result_path.as_posix()
@@ -832,12 +900,22 @@ def dispatch(args: argparse.Namespace, root: Path, config: dict, ignore_dirs: li
             if plan_data.get("blocked") and not args.dry_run:
                 raise ValueError("计划被 strict 模式阻断，请先修复风险或改为 dry-run。")
             log_path = root / args.log if args.log else None
+            checkpoint_path = root / args.checkpoint if args.checkpoint else None
+            run_cfg = config.get("run", {}) if isinstance(config.get("run", {}), dict) else {}
+            max_retries = int(args.max_retries if args.max_retries is not None else run_cfg.get("max_retries", 0))
+            retry_delay_ms = int(
+                args.retry_delay_ms if args.retry_delay_ms is not None else run_cfg.get("retry_delay_ms", 200)
+            )
             return run_stepwise(
                 steps=plan_data.get("steps", []),
                 root=root,
                 stop_on_fail=not args.continue_on_fail,
                 dry_run=args.dry_run,
                 log_path=log_path,
+                checkpoint_path=checkpoint_path,
+                resume=args.resume,
+                max_retries=max_retries,
+                retry_delay_ms=retry_delay_ms,
             )
 
     if args.command == "log":
@@ -886,6 +964,16 @@ def dispatch(args: argparse.Namespace, root: Path, config: dict, ignore_dirs: li
         )
 
     raise RuntimeError(f"未知命令: {args.command}")
+
+
+def dispatch(args: argparse.Namespace, root: Path, config: dict, ignore_dirs: list[str]) -> dict:
+    return run_with_broker(
+        args=args,
+        root=root,
+        config=config,
+        ignore_dirs=ignore_dirs,
+        executor=dispatch_local,
+    )
 
 
 if __name__ == "__main__":

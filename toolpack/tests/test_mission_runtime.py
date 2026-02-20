@@ -56,3 +56,40 @@ def test_run_mission_and_emit_evidence(tmp_path: Path) -> None:
     emitted = emit_bundle(tmp_path, run_id=result["run_id"], claims=claims)
     assert emitted["count"] >= 1
     assert Path(emitted["output_path"]).exists()
+
+
+def test_run_mission_checkpoint_resume(tmp_path: Path) -> None:
+    plan = compile_mission(goal="long running mission")
+    policy = merge_policy({})
+    checkpoint = tmp_path / "state" / "missions" / "resume.json"
+
+    first = run_mission(
+        root=tmp_path,
+        plan=plan,
+        token_limit=10000,
+        sec_limit=200,
+        cmd_limit=20,
+        policy=policy,
+        dry_run=True,
+        checkpoint_path=checkpoint,
+        max_nodes_per_run=2,
+    )
+    assert first["status"] == "partial"
+    assert first["progress"]["completed"] == 2
+    assert checkpoint.exists()
+
+    resumed = run_mission(
+        root=tmp_path,
+        plan=plan,
+        token_limit=10000,
+        sec_limit=200,
+        cmd_limit=20,
+        policy=policy,
+        dry_run=True,
+        checkpoint_path=checkpoint,
+        resume=True,
+    )
+    assert resumed["resumed"] is True
+    assert resumed["run_id"] == first["run_id"]
+    assert resumed["status"] == "ok"
+    assert resumed["progress"]["remaining"] == 0

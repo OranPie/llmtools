@@ -1,7 +1,14 @@
 import json
 from pathlib import Path
 
-from toolpack.repo import build_index, build_slice, compute_delta, find_hotspots, load_changed_paths_from_delta
+from toolpack.repo import (
+    build_index,
+    build_slice,
+    compute_delta,
+    find_hotspots,
+    load_changed_paths_from_delta,
+    refresh_index,
+)
 
 
 def test_repo_index_delta_slice(tmp_path: Path) -> None:
@@ -30,3 +37,33 @@ def test_repo_index_delta_slice(tmp_path: Path) -> None:
     filtered = find_hotspots(index_path=index_path, top_n=5, min_lines=1, include_paths=changed_paths)
     assert filtered["filtered_to_changed"] is True
     assert filtered["count"] == 1
+
+
+def test_repo_refresh_incremental(tmp_path: Path) -> None:
+    source = tmp_path / "pkg" / "main.py"
+    source.parent.mkdir(parents=True, exist_ok=True)
+    source.write_text("def a():\n    return 1\n", encoding="utf-8")
+
+    index_path = tmp_path / "state" / "repo_index.json"
+    state_path = tmp_path / "state" / "repo_index.state.json"
+    build_index(root=tmp_path, ignore_dirs=["state"], output_path=index_path, state_path=state_path)
+
+    source.write_text("def a():\n    return 2\n\ndef b():\n    return 3\n", encoding="utf-8")
+    refreshed = refresh_index(
+        root=tmp_path,
+        ignore_dirs=["state"],
+        index_path=index_path,
+        output_path=index_path,
+        state_path=state_path,
+    )
+    assert refreshed["refresh"]["modified"] == 1
+    assert refreshed["refresh"]["deleted"] == 0
+
+    second = refresh_index(
+        root=tmp_path,
+        ignore_dirs=["state"],
+        index_path=index_path,
+        output_path=index_path,
+        state_path=state_path,
+    )
+    assert second["refresh"]["reused"] >= 1

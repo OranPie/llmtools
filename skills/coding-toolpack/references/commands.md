@@ -1,8 +1,14 @@
 # Commands
 
+## Broker Protocol
+- `toolpack --root <repo> --json --emit-protocol ctx budget`
+- `toolpack --root <repo> --json --emit-protocol --allow-llm agent check --goal "cross-module redesign"`
+- `toolpack --root <repo> --json --session-id sprint42 --emit-protocol mission run --plan state/missions/demo.json --dry-run`
+
 ## Context
 - `toolpack ctx budget --root <repo> --token-limit 64000 --reserve 8000`
 - `toolpack ctx pack --root <repo> --query "auth flow" --max-files 30`
+- `toolpack ctx summarize --root <repo> --index state/repo_index.json --output state/context_summaries.json --cache state/context_summary_cache.json`
 
 ## Safe File Ops
 - `toolpack file write --root <repo> --path scripts/build.sh --stdin --apply`
@@ -21,6 +27,8 @@
 ## Agent Runtime
 - `toolpack mission compile --root <repo> --goal "implement feature X" --output state/missions/featx.json`
 - `toolpack mission run --root <repo> --plan state/missions/featx.json --dry-run`
+- `toolpack mission run --root <repo> --plan state/missions/featx.json --dry-run --checkpoint state/missions/featx.ckpt.json --max-nodes-per-run 2`
+- `toolpack mission run --root <repo> --plan state/missions/featx.json --dry-run --checkpoint state/missions/featx.ckpt.json --resume`
 - `toolpack mission status --root <repo> --run-id <run_id>`
 
 ## Multiagent Power
@@ -44,6 +52,7 @@
 
 ## Repo Intelligence
 - `toolpack repo index --root <repo> --output state/repo_index.json`
+- `toolpack repo refresh --root <repo> --index state/repo_index.json --state state/repo_index.state.json`
 - `toolpack repo delta --root <repo> --index state/repo_index.json`
 - `toolpack repo slice --root <repo> --target service --target auth --depth 2`
 - `toolpack repo hotspots --root <repo> --index state/repo_index.json --top 20 --min-lines 80`
@@ -52,6 +61,7 @@
 ## Command Cost Guard
 - `toolpack run plan-cmd --root <repo> --cmd "<long command>" --strict --output state/cmd_plan.json`
 - `toolpack run exec-plan --root <repo> --plan state/cmd_plan.json --log state/cmd_exec.jsonl`
+- `toolpack run exec-plan --root <repo> --plan state/cmd_plan.json --checkpoint state/cmd_ckpt.json --resume --max-retries 2`
 
 ## Operation Logs
 - `toolpack log tail --root <repo> --n 50`
