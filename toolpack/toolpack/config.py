@@ -8,8 +8,28 @@ from typing import Any
 DEFAULT_CONFIG = {
     "web": {"timeout_seconds": 20, "retries": 3, "concurrency": 8},
     "ast": {"backend": "tree-sitter", "dry_run": True},
+    "read": {"max_bytes": 1048576, "encodings": ["utf-8", "utf-16", "latin-1"], "chunk_size": 32768},
+    "search": {"weights": {"text": 6, "symbol": 8, "graph": 1}, "max_hits": 100},
+    "edit": {"default_dry_run": True, "max_files_per_apply": 500},
+    "agent": {"default_num_agents": 4, "creative": True, "brave_mode": False},
+    "context": {"auto_save": True},
+    "mission": {"default_budget_token": 8000, "default_budget_sec": 120, "default_budget_cmd": 25},
+    "policy": {
+        "require_dry_run_before_edit": True,
+        "block_destructive_commands": True,
+        "destructive_patterns": [" rm -rf ", "git reset --hard"],
+        "confidence_floor": 0.6,
+        "brave_mode": False,
+    },
     "scan": {"ignore": [".git", "node_modules", "target", "dist", "build", "state"]},
     "upload": {"retries": 3, "method": "PUT", "glob": ["**/*"]},
+    "logging": {
+        "enabled": True,
+        "path": "state/logs/toolpack-oplog.jsonl",
+        "rotate_mb": 10,
+        "retain_days": 7,
+        "compress_rotated": False,
+    },
     "output": {"language": "zh-CN", "glyph_style": "detailed"},
     "state_dir": "state",
 }

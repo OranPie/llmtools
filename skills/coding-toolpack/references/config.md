@@ -10,6 +10,14 @@ Minimal JSON config:
 ```json
 {
   "scan": {"ignore": [".git", "node_modules", "target", "state"]},
+  "read": {"max_bytes": 1048576, "encodings": ["utf-8", "utf-16", "latin-1"]},
+  "search": {"max_hits": 100},
+  "edit": {"default_dry_run": true, "max_files_per_apply": 500},
+  "mission": {"default_budget_token": 8000, "default_budget_sec": 120, "default_budget_cmd": 25},
+  "agent": {"default_num_agents": 4, "creative": true, "brave_mode": false},
+  "context": {"auto_save": true},
+  "policy": {"require_dry_run_before_edit": true, "block_destructive_commands": true, "confidence_floor": 0.6, "brave_mode": false},
+  "logging": {"enabled": true, "path": "state/logs/toolpack-oplog.jsonl", "rotate_mb": 10, "retain_days": 7},
   "output": {"language": "zh-CN", "glyph_style": "detailed"},
   "state_dir": "state"
 }
