@@ -116,6 +116,7 @@ def pack_context(
         "entries": [],
     }
 
+    output_path.parent.mkdir(parents=True, exist_ok=True)
     with output_path.open("w", encoding="utf-8") as handle:
         for score, path, text in chosen:
             lines = text.splitlines()

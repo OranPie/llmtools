@@ -1,3 +1,4 @@
+import json
 from pathlib import Path
 
 from toolpack.agent_runtime import load_mission_result, run_mission, save_mission_result
@@ -93,3 +94,42 @@ def test_run_mission_checkpoint_resume(tmp_path: Path) -> None:
     assert resumed["run_id"] == first["run_id"]
     assert resumed["status"] == "ok"
     assert resumed["progress"]["remaining"] == 0
+
+
+def test_run_mission_resume_replaces_failed_node_status(tmp_path: Path) -> None:
+    plan = compile_mission(goal="resume from failed checkpoint")
+    policy = merge_policy({})
+    checkpoint = tmp_path / "state" / "missions" / "failed.json"
+    payload = {
+        "version": "mission-checkpoint-v1",
+        "run_id": "run-demo",
+        "mission_id": plan["mission_id"],
+        "goal": plan["goal"],
+        "budget": init_budget(10000, 200, 20),
+        "nodes": [
+            {"id": "discover", "type": "discover", "status": "ok", "detail": {"command": "repo.index"}},
+            {"id": "decide", "type": "decide", "status": "fail", "detail": {"command": "multiagent.check"}},
+        ],
+        "completed_node_ids": ["discover"],
+        "executed_commands": ["repo.index", "multiagent.check"],
+        "verification": "not-run",
+        "status": "inconclusive",
+    }
+    checkpoint.parent.mkdir(parents=True, exist_ok=True)
+    checkpoint.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
+
+    resumed = run_mission(
+        root=tmp_path,
+        plan=plan,
+        token_limit=10000,
+        sec_limit=200,
+        cmd_limit=20,
+        policy=policy,
+        dry_run=True,
+        checkpoint_path=checkpoint,
+        resume=True,
+    )
+    assert resumed["status"] == "ok"
+    decide_nodes = [item for item in resumed["nodes"] if item.get("id") == "decide"]
+    assert len(decide_nodes) == 1
+    assert decide_nodes[0]["status"] == "ok"

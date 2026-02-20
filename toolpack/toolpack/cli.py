@@ -901,6 +901,8 @@ def dispatch_local(args: argparse.Namespace, root: Path, config: dict, ignore_di
                 raise ValueError("计划被 strict 模式阻断，请先修复风险或改为 dry-run。")
             log_path = root / args.log if args.log else None
             checkpoint_path = root / args.checkpoint if args.checkpoint else None
+            if args.resume and checkpoint_path is None:
+                raise ValueError("run exec-plan 使用 --resume 时必须提供 --checkpoint。")
             run_cfg = config.get("run", {}) if isinstance(config.get("run", {}), dict) else {}
             max_retries = int(args.max_retries if args.max_retries is not None else run_cfg.get("max_retries", 0))
             retry_delay_ms = int(

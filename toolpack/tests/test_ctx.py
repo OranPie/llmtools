@@ -10,7 +10,7 @@ def test_build_budget_and_pack(tmp_path: Path) -> None:
     budget = build_budget(root=tmp_path, token_limit=2000, reserve_tokens=200, ignore_dirs=[])
     assert budget["selected_count"] >= 1
 
-    output = tmp_path / "bundle.jsonl"
+    output = tmp_path / "nested" / "bundle.jsonl"
     packed = pack_context(
         root=tmp_path,
         query="auth",

@@ -33,7 +33,7 @@ DEFAULT_CONFIG = {
         "confidence_floor": 0.6,
         "brave_mode": False,
     },
-    "scan": {"ignore": [".git", "node_modules", "target", "dist", "build", "state"]},
+    "scan": {"ignore": [".git", ".pytest_cache", "node_modules", "target", "dist", "build", "state"]},
     "upload": {"retries": 3, "method": "PUT", "glob": ["**/*"]},
     "logging": {
         "enabled": True,

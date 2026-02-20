@@ -44,7 +44,9 @@ def run_mission(
     active_run_id = str(run_id or checkpoint_data.get("run_id") or uuid.uuid4().hex[:12])
     budget = checkpoint_data.get("budget") if isinstance(checkpoint_data.get("budget"), dict) else init_budget(token_limit, sec_limit, cmd_limit)
     completed_node_ids = set(checkpoint_data.get("completed_node_ids", [])) if isinstance(checkpoint_data.get("completed_node_ids"), list) else set()
-    node_results: list[dict] = list(checkpoint_data.get("nodes", [])) if isinstance(checkpoint_data.get("nodes"), list) else []
+    node_results: list[dict] = _dedupe_node_results(
+        list(checkpoint_data.get("nodes", [])) if isinstance(checkpoint_data.get("nodes"), list) else []
+    )
     executed_commands: list[str] = (
         list(checkpoint_data.get("executed_commands", []))
         if isinstance(checkpoint_data.get("executed_commands"), list)
@@ -90,6 +92,7 @@ def run_mission(
         apply_cost(budget, token=cost["token"], sec=cost["sec"], cmd=cost["cmd"])
         stop, reason = should_stop(budget)
         if stop:
+            node_results = [item for item in node_results if str(item.get("id", "")) != node_id]
             node_results.append({"id": node_id, "type": node.get("type"), "status": "skipped", "reason": reason})
             interrupted_reason = reason
             _save_mission_checkpoint(
@@ -124,6 +127,7 @@ def run_mission(
             "status": result.get("status", "ok"),
             "detail": result,
         }
+        node_results = [item for item in node_results if str(item.get("id", "")) != node_id]
         node_results.append(node_result)
         executed_this_run += 1
         command = result.get("command")
@@ -335,6 +339,28 @@ def _checkpoint_payload(
         "verification": verification,
         "status": status,
     }
+
+
+def _dedupe_node_results(nodes: list[dict]) -> list[dict]:
+    latest_by_id: dict[str, dict] = {}
+    for item in nodes:
+        if not isinstance(item, dict):
+            continue
+        node_id = str(item.get("id", "")).strip()
+        if not node_id:
+            continue
+        latest_by_id[node_id] = item
+    ordered_ids = []
+    seen: set[str] = set()
+    for item in nodes:
+        if not isinstance(item, dict):
+            continue
+        node_id = str(item.get("id", "")).strip()
+        if not node_id or node_id in seen:
+            continue
+        seen.add(node_id)
+        ordered_ids.append(node_id)
+    return [latest_by_id[node_id] for node_id in ordered_ids if node_id in latest_by_id]
 
 
 def _hash_summary(value: dict) -> str:

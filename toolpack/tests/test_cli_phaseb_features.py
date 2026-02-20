@@ -70,3 +70,24 @@ def test_cli_repo_refresh_and_ctx_summarize(tmp_path: Path) -> None:
     )
     assert code == 0
     assert summaries["count"] >= 1
+
+
+def test_cli_exec_plan_resume_requires_checkpoint(tmp_path: Path) -> None:
+    plan = tmp_path / "state" / "cmd_plan.json"
+    plan.parent.mkdir(parents=True, exist_ok=True)
+    plan.write_text(json.dumps({"blocked": False, "steps": [{"id": "step-001", "command": "echo ok"}]}), encoding="utf-8")
+
+    code, payload = _run_cli(
+        [
+            "--root",
+            tmp_path.as_posix(),
+            "--json",
+            "run",
+            "exec-plan",
+            "--plan",
+            "state/cmd_plan.json",
+            "--resume",
+        ]
+    )
+    assert code == 1
+    assert "checkpoint" in payload["error"]
