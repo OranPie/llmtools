@@ -4,12 +4,20 @@
 - `toolpack ctx budget --root <repo> --token-limit 64000 --reserve 8000`
 - `toolpack ctx pack --root <repo> --query "auth flow" --max-files 30`
 
+## Safe File Ops
+- `toolpack file write --root <repo> --path scripts/build.sh --stdin --apply`
+- `toolpack file render --root <repo> --path out.txt --template-file templates/prompts/coding.md --var goal=ship --apply`
+
 ## Repo Intelligence
 - `toolpack repo index --root <repo> --output state/repo_index.json`
 - `toolpack repo delta --root <repo> --index state/repo_index.json`
 - `toolpack repo slice --root <repo> --target service --target auth --depth 2`
 - `toolpack repo hotspots --root <repo> --index state/repo_index.json --top 20 --min-lines 80`
 - `toolpack repo hotspots --root <repo> --index state/repo_index.json --changed-only --baseline-index state/repo_index_prev.json`
+
+## Command Cost Guard
+- `toolpack run plan-cmd --root <repo> --cmd "<long command>" --strict --output state/cmd_plan.json`
+- `toolpack run exec-plan --root <repo> --plan state/cmd_plan.json --log state/cmd_exec.jsonl`
 
 ## Search + Refactor
 - `toolpack code grep-plus --root <repo> --pattern "TODO|FIXME"`

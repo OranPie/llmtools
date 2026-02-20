@@ -8,12 +8,15 @@ from pathlib import Path
 from . import __version__
 from .ast_ops import load_rule_file, refactor_rename, rewrite
 from .code_search import grep_plus
+from .command_plan import load_plan, plan_command
 from .config import load_config
 from .ctx import build_budget, pack_context
 from .evidence import trace_claims
+from .file_ops import parse_kv_pairs, render_template_atomic, write_lines_atomic, write_text_atomic
 from .output import dump_json, glyph_status
 from .prompts import compose_prompt
 from .repo import build_index, build_slice, compute_delta, find_hotspots, load_changed_paths_from_delta
+from .runner import run_stepwise
 from .run_checks import plancheck
 from .skill_sync import generate_openai_yaml
 from .uploader import load_url_map, locate_files, upload_with_presigned_urls
@@ -106,10 +109,46 @@ def build_parser() -> argparse.ArgumentParser:
     prompt_compose_parser.add_argument("--template-dir", default="templates/prompts")
     prompt_compose_parser.add_argument("--output", default=None)
 
+    file_parser = subparsers.add_parser("file", help="安全文件写入（替代 heredoc）")
+    file_sub = file_parser.add_subparsers(dest="file_cmd", required=True)
+
+    file_write_parser = file_sub.add_parser("write")
+    file_write_parser.add_argument("--path", required=True)
+    file_write_parser.add_argument("--content", default=None)
+    file_write_parser.add_argument("--stdin", action="store_true")
+    file_write_parser.add_argument("--apply", action="store_true")
+    file_write_parser.add_argument("--backup", action="store_true")
+
+    file_lines_parser = file_sub.add_parser("write-lines")
+    file_lines_parser.add_argument("--path", required=True)
+    file_lines_parser.add_argument("--line", action="append", required=True)
+    file_lines_parser.add_argument("--apply", action="store_true")
+    file_lines_parser.add_argument("--backup", action="store_true")
+
+    file_render_parser = file_sub.add_parser("render")
+    file_render_parser.add_argument("--path", required=True)
+    file_render_parser.add_argument("--template-file", required=True)
+    file_render_parser.add_argument("--var", action="append", default=[])
+    file_render_parser.add_argument("--apply", action="store_true")
+    file_render_parser.add_argument("--backup", action="store_true")
+
     run_parser = subparsers.add_parser("run", help="运行检查")
     run_sub = run_parser.add_subparsers(dest="run_cmd", required=True)
     plancheck_parser = run_sub.add_parser("plancheck")
     plancheck_parser.add_argument("--plan", required=True)
+    run_plan_cmd = run_sub.add_parser("plan-cmd", help="拆分高风险长命令")
+    run_plan_cmd.add_argument("--cmd", required=True)
+    run_plan_cmd.add_argument("--max-chars", type=int, default=800)
+    run_plan_cmd.add_argument("--max-lines", type=int, default=40)
+    run_plan_cmd.add_argument("--strict", dest="strict", action="store_true", default=True)
+    run_plan_cmd.add_argument("--no-strict", dest="strict", action="store_false")
+    run_plan_cmd.add_argument("--output", default=None)
+
+    run_exec_plan = run_sub.add_parser("exec-plan", help="按步骤执行命令计划")
+    run_exec_plan.add_argument("--plan", required=True)
+    run_exec_plan.add_argument("--dry-run", action="store_true")
+    run_exec_plan.add_argument("--continue-on-fail", action="store_true")
+    run_exec_plan.add_argument("--log", default="state/cmd_exec.jsonl")
 
     skill_parser = subparsers.add_parser("skill", help="skill 元数据同步")
     skill_sub = skill_parser.add_subparsers(dest="skill_cmd", required=True)
@@ -298,8 +337,67 @@ def dispatch(args: argparse.Namespace, root: Path, config: dict, ignore_dirs: li
             result["output_path"] = output_path.as_posix()
         return result
 
-    if args.command == "run" and args.run_cmd == "plancheck":
-        return plancheck(root / args.plan)
+    if args.command == "file":
+        if args.file_cmd == "write":
+            if args.stdin:
+                content = sys.stdin.read()
+            else:
+                content = args.content
+            if content is None:
+                raise ValueError("write 需要 --content 或 --stdin。")
+            return write_text_atomic(
+                root=root,
+                relative_path=args.path,
+                content=content,
+                apply=args.apply,
+                backup=args.backup,
+            )
+        if args.file_cmd == "write-lines":
+            return write_lines_atomic(
+                root=root,
+                relative_path=args.path,
+                lines=args.line,
+                apply=args.apply,
+                backup=args.backup,
+            )
+        if args.file_cmd == "render":
+            return render_template_atomic(
+                root=root,
+                relative_path=args.path,
+                template_file=args.template_file,
+                variables=parse_kv_pairs(args.var),
+                apply=args.apply,
+                backup=args.backup,
+            )
+
+    if args.command == "run":
+        if args.run_cmd == "plancheck":
+            return plancheck(root / args.plan)
+        if args.run_cmd == "plan-cmd":
+            plan = plan_command(
+                command=args.cmd,
+                max_chars=args.max_chars,
+                max_lines=args.max_lines,
+                strict=args.strict,
+            )
+            if args.output:
+                output_path = root / args.output
+                output_path.parent.mkdir(parents=True, exist_ok=True)
+                output_path.write_text(dump_json(plan), encoding="utf-8")
+                plan["output_path"] = output_path.as_posix()
+            return plan
+        if args.run_cmd == "exec-plan":
+            plan_data = load_plan(root / args.plan)
+            if plan_data.get("blocked") and not args.dry_run:
+                raise ValueError("计划被 strict 模式阻断，请先修复风险或改为 dry-run。")
+            log_path = root / args.log if args.log else None
+            return run_stepwise(
+                steps=plan_data.get("steps", []),
+                root=root,
+                stop_on_fail=not args.continue_on_fail,
+                dry_run=args.dry_run,
+                log_path=log_path,
+            )
 
     if args.command == "skill" and args.skill_cmd == "sync":
         path = generate_openai_yaml(

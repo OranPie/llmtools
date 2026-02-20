@@ -29,8 +29,9 @@ Use this skill to keep coding sessions efficient on large repos with bounded con
 - `repo index|delta|slice|hotspots`: large-codebase indexing, incremental updates, and hotspot prioritization.
 - `code grep-plus`: regex + symbol search.
 - `ast rewrite|refactor`: dry-run/apply structural edits.
+- `file write|write-lines|render`: safe file generation without fragile heredoc.
 - `prompt compose`: generate high-density coding prompts.
-- `run plancheck`: verify implementation plans are decision complete.
+- `run plancheck|plan-cmd|exec-plan`: verify plans and split/execute long commands safely.
 - `fetch`: advanced HTTP fetch (httpx when available; urllib fallback).
 - `upload`: locate files and upload with presigned URL mappings.
 - `skill sync`: regenerate `agents/openai.yaml` from SKILL frontmatter.
